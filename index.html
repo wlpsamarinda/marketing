@@ -5041,12 +5041,93 @@ function bulkDeleteRecords(moduleKey, ids) {
 }
 
 /* ==================== KPI PAGE (OTOMATIS) ==================== */
+/* ==================== PEMILIH PERIODE (Dashboard & KPI): hari, tanggal, minggu, bulan, tahun, rentang ==================== */
+const PERIOD_MODES = [['hariini', 'Hari Ini'], ['kemarin', 'Kemarin'], ['tanggal', 'Pilih Tanggal'], ['mingguini', 'Minggu Ini'], ['minggu', 'Pilih Minggu'],
+  ['bulan', 'Bulan'], ['tahun', 'Tahun'], ['rentang', 'Rentang Tanggal'], ['semua', 'Semua Waktu']];
+const PERIOD_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function periodState_() {
+  if (!App.period) {
+    const t = todayStr();
+    App.period = { mode: 'bulan', date: t, month: t.substring(5, 7), my: t.substring(0, 4), year: t.substring(0, 4), from: t.substring(0, 8) + '01', to: t };
+  }
+  return App.period;
+}
+function periodAddDays_(s, n) {
+  const p = s.split('-');
+  return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().substring(0, 10);
+}
+function periodWeek_(s) {
+  const p = s.split('-');
+  const dow = (new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay() + 6) % 7;
+  const a = periodAddDays_(s, -dow);
+  return a + '..' + periodAddDays_(a, 6);
+}
+// Hasil: teks periode untuk server ('yyyy-MM' | 'yyyy' | 'a..b' | 'ALL')
+function periodSpec_() {
+  const P = periodState_(), t = todayStr();
+  if (P.mode === 'hariini') return t + '..' + t;
+  if (P.mode === 'kemarin') { const y = periodAddDays_(t, -1); return y + '..' + y; }
+  if (P.mode === 'tanggal') return (P.date || t) + '..' + (P.date || t);
+  if (P.mode === 'mingguini') return periodWeek_(t);
+  if (P.mode === 'minggu') return periodWeek_(P.date || t);
+  if (P.mode === 'bulan') return P.my + '-' + P.month;
+  if (P.mode === 'tahun') return String(P.year);
+  if (P.mode === 'rentang') { const a = P.from || t, b = P.to || t; return a <= b ? a + '..' + b : b + '..' + a; }
+  return 'ALL';
+}
+function periodBarHtml_(hostId, note) {
+  const P = periodState_(), thisY = new Date().getFullYear();
+  const yrs = function(sel) { let h = ''; for (let y = thisY + 1; y >= thisY - 6; y--) h += '<option value="' + y + '"' + (String(sel) === String(y) ? ' selected' : '') + '>' + y + '</option>'; return h; };
+  let inputs = '';
+  if (P.mode === 'tanggal' || P.mode === 'minggu') {
+    inputs = '<div class="form-group" style="margin:0"><label>' + (P.mode === 'minggu' ? 'Tanggal dalam minggu (Senin–Minggu)' : 'Tanggal') + '</label><input type="date" class="form-control" id="pb_date" value="' + esc(P.date) + '"></div>';
+  } else if (P.mode === 'bulan') {
+    inputs = '<div class="form-group" style="margin:0"><label>Bulan</label><select class="form-control" id="pb_month">' +
+      PERIOD_MONTHS.map(function(m, i) { const v = String(i + 1).padStart(2, '0'); return '<option value="' + v + '"' + (P.month === v ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-group" style="margin:0"><label>Tahun</label><select class="form-control" id="pb_my">' + yrs(P.my) + '</select></div>';
+  } else if (P.mode === 'tahun') {
+    inputs = '<div class="form-group" style="margin:0"><label>Tahun</label><select class="form-control" id="pb_year">' + yrs(P.year) + '</select></div>';
+  } else if (P.mode === 'rentang') {
+    inputs = '<div class="form-group" style="margin:0"><label>Dari</label><input type="date" class="form-control" id="pb_from" value="' + esc(P.from) + '"></div>' +
+      '<div class="form-group" style="margin:0"><label>Sampai</label><input type="date" class="form-control" id="pb_to" value="' + esc(P.to) + '"></div>';
+  }
+  return '<div class="card card-pad" id="' + hostId + '" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;padding:12px 14px">' +
+    '<div class="form-group" style="margin:0"><label>📅 Tampilkan per</label><select class="form-control" id="pb_mode">' +
+      PERIOD_MODES.map(function(m) { return '<option value="' + m[0] + '"' + (P.mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div>' +
+    inputs + '<button class="btn btn-primary btn-sm" id="pb_apply" type="button">Terapkan</button>' +
+    (note ? '<span class="form-hint" style="margin:0 0 6px;flex:1;min-width:180px">' + note + '</span>' : '') + '</div>';
+}
+function periodBarBind_(hostId, onApply, rerender) {
+  const g = function(id) { return document.getElementById(id); };
+  const read = function() {
+    const P = periodState_();
+    P.mode = g('pb_mode').value;
+    if (g('pb_date')) P.date = g('pb_date').value || P.date;
+    if (g('pb_month')) P.month = g('pb_month').value;
+    if (g('pb_my')) P.my = g('pb_my').value;
+    if (g('pb_year')) P.year = g('pb_year').value;
+    if (g('pb_from')) P.from = g('pb_from').value || P.from;
+    if (g('pb_to')) P.to = g('pb_to').value || P.to;
+  };
+  g('pb_mode').addEventListener('change', function() {
+    read();
+    const P = periodState_();
+    if (['hariini', 'kemarin', 'mingguini', 'semua'].indexOf(P.mode) >= 0) { onApply(); return; }
+    rerender();
+  });
+  g('pb_apply').addEventListener('click', function() { read(); onApply(); });
+}
+
 async function renderKpiPage() {
   const container = document.getElementById('pageContainer');
   setPageTitle('KPI Marketing');
-  container.innerHTML = '<div class="grid-loading"><div class="spinner"></div>Menghitung KPI dari data transaksi...</div>';
+  const spec = periodSpec_();
+  const kpiBar = function() { return periodBarHtml_('kpiPeriodBar', 'Periode lain/lampau bisa dilihat & di-<b>snapshot</b> kapan saja. Target bulanan otomatis disesuaikan untuk periode selain bulan.'); };
+  const kpiRerender = function() { renderKpiPage(); };
+  container.innerHTML = kpiBar() + '<div class="grid-loading"><div class="spinner"></div>Menghitung KPI dari data transaksi...</div>';
+  periodBarBind_('kpiPeriodBar', kpiRerender, kpiRerender);
   try {
-    const res = await api('getKpiData', App.token);
+    const res = await api('getKpiData', App.token, spec);
     const live = res.data.live;
     const snapshot = res.data.snapshot || [];
     const canSave = App.user.role === 'ADMIN' || App.user.role === 'MANAGER';
@@ -5071,9 +5152,12 @@ async function renderKpiPage() {
     const totalColor = live.totalSkor >= 70 ? 'var(--success)' : live.totalSkor >= 40 ? 'var(--accent)' : 'var(--danger)';
     const bobotOk = live.totalBobot === 100;
 
-    container.innerHTML =
-      '<div class="page-head"><div><h2>📊 KPI Marketing</h2><p>Actual dihitung otomatis dari Metric Library (single source of truth) — periode ' + esc(live.periode) + '</p></div>' +
-      (canSave ? '<button class="btn btn-primary" id="btnSaveKpi">💾 Simpan Snapshot KPI</button>' : '') + '</div>' +
+    const dpK = live.dp || { ditangguhkan: { total: 0, count: 0 }, terealisasi: { total: 0, count: 0 } };
+    container.innerHTML = kpiBar() +
+      '<div class="page-head"><div><h2>📊 KPI Marketing</h2><p>Actual dihitung otomatis dari Metric Library (single source of truth) — periode <b>' + esc(live.periodeLabel || live.periode) + '</b></p></div>' +
+      (canSave ? '<button class="btn btn-primary" id="btnSaveKpi">💾 Simpan Snapshot Periode Ini</button>' : '') + '</div>' +
+      (live.targetFactor && live.targetFactor !== 1 ? '<div class="alert info-state">🎯 Target KPI diisi per bulan. Untuk periode ini target disesuaikan ×' + esc(String(live.targetFactor)) + ' (proporsional per hari). KPI berbentuk persentase dan KPI yang punya periode sendiri tidak diubah.</div>' : '') +
+      ((dpK.ditangguhkan.total > 0 || dpK.terealisasi.total > 0) ? '<div class="alert info-state"><span>💳 <b>DP reservasi (bukan tambahan omset):</b> DP diterima di muka <b>' + esc(fmtIDR(dpK.ditangguhkan.total)) + '</b> (' + dpK.ditangguhkan.count + ' reservasi, kunjungan setelah periode ini) · DP yang terealisasi di periode ini <b>' + esc(fmtIDR(dpK.terealisasi.total)) + '</b> (' + dpK.terealisasi.count + ' reservasi, DP diterima sebelum periode). Omset masuk KPI saat tamu datang &amp; dicatat di POS Kasir.</span></div>' : '') +
       '<div class="alert info-state">ℹ️ Total bobot KPI: <b>' + live.totalBobot + '%</b> ' + (bobotOk ? '(valid = 100%)' : '⚠️ tidak valid, harus 100%') +
       ' &nbsp;·&nbsp; Total skor periode ini: <b style="color:' + totalColor + ';font-size:15px">' + fmtNum(live.totalSkor) + '</b> / 100</div>' +
       (live.revenueSumber ? '<div class="alert info-state">💰 Revenue Marketing periode ini <b>' + esc(fmtIDR(live.revenueSumber.total)) + '</b> = Reservasi ' + esc(fmtIDR(live.revenueSumber.reservasi)) +
@@ -5117,7 +5201,7 @@ async function renderKpiPage() {
       ],
       data: snapshot,
       idField: 'kpi_id',
-      filters: [{ key: 'periode', label: 'Periode', options: periodeOptions() }],
+      filters: [{ key: 'periode', label: 'Periode', options: Array.from(new Set((snapshot || []).map(function(r) { return String(r.periode); }))).sort().reverse() }],
       actions: {
         canManage: true,
         onEdit: function(row) { openRecordForm('kpi', row); },
@@ -5128,11 +5212,12 @@ async function renderKpiPage() {
     });
     grid.render();
 
+    periodBarBind_('kpiPeriodBar', kpiRerender, kpiRerender);
     const btn = document.getElementById('btnSaveKpi');
     if (btn) btn.addEventListener('click', function() {
-      openConfirm('Simpan snapshot KPI periode ' + live.periode + ' ke sheet KPI? Snapshot periode yang sama akan diganti.', function() {
+      openConfirm('Simpan snapshot KPI periode ' + (live.periodeLabel || live.periode) + ' ke sheet KPI? Nilai dihitung ulang dari data saat ini. Snapshot periode yang sama akan diganti.', function() {
         showLoading('Menyimpan snapshot...');
-        api('saveKpiSnapshot', App.token).then(function(r) {
+        api('saveKpiSnapshot', App.token, spec).then(function(r) {
           hideLoading();
           toast(r.message || 'Snapshot tersimpan.');
           renderKpiPage();
@@ -6157,13 +6242,15 @@ async function openRevenueConfig() {
 async function renderDashboard() {
   const container = document.getElementById('pageContainer');
   setPageTitle('Dashboard');
-  container.innerHTML = '<div class="grid-loading"><div class="spinner"></div>Mengambil data dashboard...</div>';
+  const dashBar = function() { return periodBarHtml_('dashPeriodBar', ''); };
+  container.innerHTML = dashBar() + '<div id="dashBody"><div class="grid-loading"><div class="spinner"></div>Mengambil data dashboard...</div></div>';
+  periodBarBind_('dashPeriodBar', renderDashboard, renderDashboard);
   let d;
   try {
-    const res = await api('getDashboardData', App.token);
+    const res = await api('getDashboardData', App.token, periodSpec_());
     d = res.data;
   } catch (e) {
-    container.innerHTML = '<div class="alert error-state">⚠️ ' + esc(e.message || 'Terjadi kesalahan saat mengambil data. Silakan coba lagi.') +
+    document.getElementById('dashBody').innerHTML = '<div class="alert error-state">⚠️ ' + esc(e.message || 'Terjadi kesalahan saat mengambil data. Silakan coba lagi.') +
       ' <button class="btn btn-outline btn-sm" onclick="renderDashboard()">Coba Lagi</button></div>';
     return;
   }
@@ -6178,7 +6265,7 @@ async function renderDashboard() {
   const maxAct = Math.max(1, d.teamActivity.reduce(function(m, t) { return Math.max(m, t.count); }, 0));
   let teamBars = '';
   if (d.teamActivity.length === 0) {
-    teamBars = '<div class="grid-empty" style="padding:22px"><div class="ge-ico">📊</div>Belum ada aktivitas tercatat bulan ini.</div>';
+    teamBars = '<div class="grid-empty" style="padding:22px"><div class="ge-ico">📊</div>Belum ada aktivitas tercatat pada periode ini.</div>';
   } else {
     d.teamActivity.forEach(function(t) {
       const w = Math.max(4, Math.round((t.count / maxAct) * 100));
@@ -6208,24 +6295,34 @@ async function renderDashboard() {
     });
   }
 
-  container.innerHTML =
+  const PL = esc(d.periodeLabel || d.periode);
+  document.getElementById('dashBody').innerHTML =
     // REVENUE CARDS
     '<div class="cards-row grid-3">' +
-      statCard('Target Revenue Bulan Ini', esc(fmtIDR(d.revenue.target)), 'Periode ' + d.periode, '🎯', 'ico-violet') +
+      statCard('Target Revenue', esc(fmtIDR(d.revenue.target)), 'Periode ' + PL + (d.periodeKind === 'MONTH' ? '' : ' · target bulanan disesuaikan'), '🎯', 'ico-violet') +
       revenueActualCard_(d) +
       statCard('Achievement', fmtNum(d.revenue.achievement) + '%', d.revenue.achievement >= 100 ? 'Target tercapai 🎉' : 'Belum mencapai target', '📈', d.revenue.achievement >= 100 ? 'ico-green' : 'ico-amber') +
     '</div>' +
     '<div class="cards-row grid-3">' +
-      statCard('Penjualan POS Hari Ini', esc(fmtIDR(d.revenue.posHariIni)), 'Bulan ini: ' + fmtIDR(d.revenue.sumber.pos), '🧾', 'ico-violet') +
-      statCard('Biaya Marketing Bulan Ini', esc(fmtIDR(d.biaya.total)), 'Online ' + fmtIDR(d.biaya.online) + ' · Offline ' + fmtIDR(d.biaya.offline), '💸', 'ico-rose') +
-      statCard('Biaya vs Revenue', fmtNum(d.revenue.actual > 0 ? Math.round(d.biaya.total / d.revenue.actual * 1000) / 10 : 0) + '%', 'Biaya marketing ÷ revenue bulan ini', '⚖️', 'ico-amber') +
+      statCard('Penjualan POS Hari Ini', esc(fmtIDR(d.revenue.posHariIni)), 'Periode ' + (d.periodeLabel || d.periode) + ': ' + fmtIDR(d.revenue.sumber.pos), '🧾', 'ico-violet') +
+      statCard('Biaya Marketing', esc(fmtIDR(d.biaya.total)), 'Online ' + fmtIDR(d.biaya.online) + ' · Offline ' + fmtIDR(d.biaya.offline), '💸', 'ico-rose') +
+      statCard('Biaya vs Revenue', fmtNum(d.revenue.actual > 0 ? Math.round(d.biaya.total / d.revenue.actual * 1000) / 10 : 0) + '%', 'Biaya marketing ÷ revenue periode ini', '⚖️', 'ico-amber') +
     '</div>' +
+    // DP RESERVASI: bukan tambahan omset (omset = POS Kasir saat tamu datang), hanya agar DP lintas bulan tidak terlewat
+    (d.dp && d.periodeKind !== 'ALL' ? '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>DP Reservasi Lintas Periode <span class="badge b-gray">bukan tambahan omset</span></div>' +
+      '<div class="cards-row grid-3" style="margin-bottom:8px">' +
+        statCard('DP Diterima di Muka', esc(fmtIDR(d.dp.ditangguhkan.total)), d.dp.ditangguhkan.count + ' reservasi · kunjungan setelah ' + PL, '💳', 'ico-amber') +
+        statCard('DP Terealisasi Periode Ini', esc(fmtIDR(d.dp.terealisasi.total)), d.dp.terealisasi.count + ' reservasi · DP masuk sebelum periode, tamu datang di periode ini', '✅', 'ico-green') +
+        statCard('Potensi Omset Reservasi Mendatang', esc(fmtIDR(d.dp.potensi.total)), d.dp.potensi.count + ' reservasi dengan kunjungan setelah periode ini', '🔮', 'ico-violet') +
+      '</div>' +
+      (d.dp.list && d.dp.list.length ? '<ul class="mini-list">' + d.dp.list.map(function(x) { return '<li><div class="ml-main"><b>' + esc(x.nomor) + '</b><small>Kunjungan ' + esc(x.kunjungan) + ' · total ' + esc(fmtIDR(x.total)) + '</small></div><span class="badge b-amber">DP ' + esc(fmtIDR(x.dp)) + '</span></li>'; }).join('') + '</ul>' : '') +
+      '<div style="font-size:11px;color:var(--muted);margin-top:6px">Omset terealisasi = POS Kasir (total penuh saat tamu datang). DP hanya dipantau terpisah agar tidak dihitung dua kali. Pastikan kolom <b>Uang Muka</b> di menu Reservasi terisi saat DP diterima.</div></div>' : '') +
 
     // METRIC ENGINE: indikator pilihan (diatur tanpa kode di Metric Library → "Tampil di Dashboard")
     (function() {
       const w = d.metricWidgets || [];
       if (!w.length) return '';
-      return '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>Metric Engine — Indikator Pilihan (Bulan Ini)' +
+      return '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>Metric Engine — Indikator Pilihan (' + PL + ')' +
         '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="navigate(\'metrics\')">📐 Kelola di Metric Library</button></div>' +
         '<div class="cards-row grid-6" style="margin-bottom:0">' +
         w.slice(0, 12).map(function(m) {
@@ -6236,14 +6333,14 @@ async function renderDashboard() {
 
     // FUNNEL + KPI
     '<div class="two-col">' +
-      '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>Funnel Marketing</div>' +
+      '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>Funnel Marketing <span class="badge b-gray">' + PL + '</span></div>' +
         funnelRow('Jangkauan (Views)', d.funnel.jangkauan, '') +
         funnelRow('Calon Pelanggan', d.funnel.calonPelanggan, 'f2') +
         funnelRow('Pelanggan Potensial', d.funnel.pelangganPotensial, 'f3') +
         funnelRow('Reservasi', d.funnel.reservasi, 'f4') +
         funnelRow('Transaksi', d.funnel.transaksi, 'f5') +
         funnelRow('Pelanggan Kembali', d.funnel.pelangganKembali, 'f6') +
-        '<div style="font-size:11px;color:var(--muted);margin-top:8px">Pelanggan Kembali = pelanggan dengan ≥ 2 reservasi (selain BATAL), dihitung dari data Reservasi.</div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:8px">Funnel mengikuti periode yang dipilih (Semua Waktu = seluruh data). Pelanggan Kembali = pelanggan dengan ≥ 2 reservasi (selain BATAL) pada periode itu.</div>' +
       '</div>' +
       '<div class="card card-pad dash-section"><div class="card-title"><span class="dot"></span>KPI Marketing <span class="badge b-violet">skor ' + fmtNum(d.kpi.totalSkor) + '</span></div>' +
         d.kpi.kpis.map(function(k) {
@@ -6271,7 +6368,7 @@ async function renderDashboard() {
         '<div class="cards-row grid-5" style="margin-bottom:0">' +
           statCard('Hari Ini', fmtNum(d.reservasi.hariIni), 'Kunjungan', '📅', 'ico-blue') +
           statCard('Minggu Ini', fmtNum(d.reservasi.mingguIni), '', '🗓️', 'ico-violet') +
-          statCard('Bulan Ini', fmtNum(d.reservasi.bulanIni), '', '📆', 'ico-violet') +
+          statCard('Periode Ini', fmtNum(d.reservasi.bulanIni), 'Reservasi masuk', '📆', 'ico-violet') +
           statCard('Pending', fmtNum(d.reservasi.pending), 'Perlu tindak lanjut', '⏳', 'ico-amber') +
           statCard('Lunas', fmtNum(d.reservasi.lunas), '', '✅', 'ico-green') +
         '</div>' +
@@ -6293,8 +6390,8 @@ async function renderDashboard() {
     '<div class="two-col">' +
       '<div class="card card-pad"><div class="card-title"><span class="dot"></span>CRM</div>' +
         '<div class="cards-row grid-4" style="margin-bottom:10px">' +
-          statCard('Pelanggan Baru', fmtNum(d.crm.pelangganBaru), 'Bulan ini', '🤝', 'ico-green') +
-          statCard('Leads Baru', fmtNum(d.crm.leadsBaru), 'Bulan ini', '🧲', 'ico-blue') +
+          statCard('Pelanggan Baru', fmtNum(d.crm.pelangganBaru), 'Periode ini', '🤝', 'ico-green') +
+          statCard('Leads Baru', fmtNum(d.crm.leadsBaru), 'Periode ini', '🧲', 'ico-blue') +
           statCard('Follow-up Hari Ini', fmtNum(d.crm.followupHariIni), '', '📞', 'ico-violet') +
           statCard('Terlambat', fmtNum(d.crm.followupTerlambat), 'Butuh tindakan', '⚠️', 'ico-rose') +
         '</div>' +
@@ -6306,14 +6403,14 @@ async function renderDashboard() {
           statCard('Digunakan', fmtNum(d.voucher.digunakan), '', '✅', 'ico-green') +
           statCard('Belum Digunakan', fmtNum(d.voucher.belumDigunakan), '', '⏳', 'ico-amber') +
         '</div>' +
-        '<div class="card-title" style="margin-top:14px"><span class="dot"></span>Aktivitas Tim — Perbandingan (Bulan Ini)</div>' +
+        '<div class="card-title" style="margin-top:14px"><span class="dot"></span>Aktivitas Tim — Perbandingan (' + PL + ')</div>' +
         teamBars +
       '</div>' +
     '</div>' +
 
     // LANDING PAGE PUBLIK (Lead Capture / Reservasi Online / Registrasi Event)
     (d.landing ? '<div class="cards-row grid-3">' +
-      statCard('Leads dari Landing Page', fmtNum(d.landing.leadsBulanIni), 'Bulan ini · form publik', '🌐', 'ico-blue') +
+      statCard('Leads dari Landing Page', fmtNum(d.landing.leadsBulanIni), 'Periode ini · form publik', '🌐', 'ico-blue') +
       statCard('Reservasi Online', fmtNum(d.landing.reservasiBulanIni), 'Form reservasi publik', '🎫', 'ico-violet') +
       statCard('Registrasi Event Publik', fmtNum(d.landing.registrasiBulanIni), 'Pendaftaran via landing page', '🙋', 'ico-green') +
     '</div>' : '') +
