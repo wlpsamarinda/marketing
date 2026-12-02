@@ -2130,6 +2130,30 @@ const MODULE_CONFIG = {
   }
 };
 
+
+// Leads Promo Ultah: data tetap di sheet Leads (sumber "Promo Ultah"), tampil di menu sendiri dengan tanggal lahir & rencana kunjungan
+(function() {
+  const L = MODULE_CONFIG.leads;
+  const cols = L.columns.filter(function(c) { return ['nilai_potensi', 'sumber'].indexOf(c.key) < 0; });
+  const at = cols.findIndex(function(c) { return c.key === 'whatsapp'; }) + 1;
+  cols.splice(at, 0,
+    { key: 'tanggal_lahir', label: 'Tgl Lahir', type: 'date' },
+    { key: 'tanggal_kunjungan', label: 'Rencana Kunjungan', type: 'date' },
+    { key: 'sumber', label: 'Sumber', type: 'badge', visible: false });
+  const flds = L.fields.filter(function(f) { return f.key !== 'sumber'; });
+  const fat = flds.findIndex(function(f) { return f.key === 'whatsapp'; }) + 1;
+  flds.splice(fat, 0,
+    { key: 'tanggal_lahir', label: 'Tanggal Lahir', type: 'date', hint: 'Tanggal lahir yang berulang tahun. Otomatis dilengkapi ke profil CRM bila CRM belum punya.' },
+    { key: 'tanggal_kunjungan', label: 'Rencana Tanggal Kunjungan', type: 'date' },
+    { key: 'sumber', label: 'Sumber', defaultValue: 'Promo Ultah', required: true, hint: 'Harus mengandung kata "ultah" agar tampil di menu ini (bukan di menu Leads biasa).' });
+  MODULE_CONFIG.leadsultah = {
+    title: 'Leads Promo Ultah', icon: '🎂',
+    desc: 'Calon pelanggan promo ulang tahun — masuk Leads + profil CRM; baru masuk Follow-up saat Status Lead diubah ke FOLLOW UP',
+    idField: 'lead_id', columns: cols, fields: flds,
+    filters: [{ key: 'tahap', label: 'Tahap', options: PIPELINE_LEADS }, { key: 'PIC', label: 'PIC', dynamic: 'team' }]
+  };
+})();
+
 // Resolve field options (termasuk dynamic)
 function resolveFields(moduleKey) {
   const cfg = MODULE_CONFIG[moduleKey];
@@ -3437,10 +3461,10 @@ function leadTodayWa(id) {
 }
 
 /* ==================== LINK WHATSAPP WEB DI SEMUA DAFTAR ==================== */
-const WA_MODULES = ['customers', 'leads', 'followups', 'reservations', 'participants'];
+const WA_MODULES = ['customers', 'leads', 'leadsultah', 'followups', 'reservations', 'participants'];
 function waWrapButtons_(moduleKey, base) {
   if (WA_MODULES.indexOf(moduleKey) < 0) return base;
-  const direct = moduleKey === 'customers' || moduleKey === 'leads';
+  const direct = moduleKey === 'customers' || moduleKey === 'leads' || moduleKey === 'leadsultah';
   const btn = {
     icon: '💬', title: 'Buka WhatsApp Web',
     show: direct ? function(row) { return !!crmPhoneLocal_(row.whatsapp); } : null,
@@ -3930,6 +3954,10 @@ async function renderModulePage(moduleKey) {
         cls: 'btn-primary', title: 'Export ke Excel (.xlsx): baris yang dipilih, atau semua data sesuai filter/pencarian',
         label: function(n) { return n > 0 ? '📊 Export Excel (' + n + ')' : '📊 Export Excel'; },
         onClick: function(ids) { exportCrmExcel(ids); }
+      }] : moduleKey === 'leads' ? [{
+        cls: 'btn-outline', title: 'Lihat 40 kiriman terakhir dari WhatsApp (n8n) — untuk mengecek kenapa lead WA tidak masuk',
+        label: '🩺 Cek WA Masuk',
+        onClick: function() { openWaInboundLog(); }
       }] : moduleKey === 'reservations' ? [{
         cls: 'btn-primary', title: 'Isi formulir reservasi (tiket, sewa, makan), hitung total & DP, lalu kirim teksnya ke WhatsApp pelanggan',
         label: '🧾 Generator Reservasi',
@@ -4561,7 +4589,7 @@ function openGridEditor(moduleKey, row) {
     tr.scrollIntoView({ block: 'nearest' });
   });
   // Indikator CRM otomatis: cek nomor WhatsApp ke server saat selesai mengetik (khusus modul Leads)
-  if (moduleKey === 'leads') {
+  if (moduleKey === 'leads' || moduleKey === 'leadsultah') {
     body.addEventListener('focusout', function(e) {
       const el = e.target;
       if (!el.matches || !el.matches('input[data-key="whatsapp"]')) return;
@@ -8217,6 +8245,23 @@ function rgdSendWa() {
   const t = document.getElementById('rgdText');
   window.open(orWaUrl(App.rgdPhone, t ? t.value : App.rgdText), '_blank', 'noopener');
 }
+// Diagnosis integrasi WhatsApp (Evolution API -> n8n -> WMC)
+function openWaInboundLog() {
+  showLoading('Memuat log WA masuk...');
+  api('apiWaInboundLog', App.token).then(function(res) {
+    hideLoading();
+    const rows = res.data || [];
+    const warna = { LEAD_BARU: 'b-green', SUDAH_ADA: 'b-gray', DUPLIKAT: 'b-gray', DIABAIKAN: 'b-gray', LID: 'b-red', DITOLAK: 'b-red', ERROR: 'b-red', NOMOR_KOSONG: 'b-red' };
+    openModal({
+      title: '🩺 Log WhatsApp Masuk (40 terakhir)', wide: true, footer: null,
+      body: (res.keyReady ? '' : '<div class="alert error-state">Kunci integrasi belum dibuat. Jalankan <b>setupInboundKey</b> di editor Apps Script.</div>') +
+        (rows.length ? '<div style="overflow:auto"><table class="data-table"><thead><tr><th>Waktu</th><th>Hasil</th><th>Nomor/ID</th><th>Keterangan</th></tr></thead><tbody>' +
+          rows.map(function(r) { return '<tr><td>' + esc(r.t) + '</td><td><span class="badge ' + (warna[r.o] || 'b-gray') + '">' + esc(r.o) + '</span></td><td>' + esc(r.p) + '</td><td>' + esc(r.r) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+          : '<div class="alert info-state">Belum ada kiriman tercatat sejak update ini. Kalau n8n sudah mengirim tetapi log tetap kosong, berarti request dari n8n <b>tidak sampai</b> ke WMC (cek URL /exec di node HTTP Request n8n).</div>') +
+        '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-outline" onclick="closeModal()">Tutup</button></div>'
+    });
+  }).catch(function(err) { hideLoading(); toast((err && err.message) || 'Gagal memuat log.', 'error'); });
+}
 // Lihat ulang formulir reservasi yang sudah masuk (dari form pelanggan maupun generator admin) untuk disalin / dikirim ulang
 function rgView(row) {
   showLoading('Menyusun formulir...');
@@ -8547,6 +8592,7 @@ const ROUTES = [
   { key: 'landingpages', title: 'Landing Pages',  icon: '🌐', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('landingpages'); } },
   { key: 'outreachtpl',  title: 'Materi Outreach', icon: '📝', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('outreachtpl'); } },
   { key: 'leads',        title: 'Leads',          icon: '🧲', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('leads'); } },
+  { key: 'leadsultah',   title: 'Leads Promo Ultah', icon: '🎂', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('leadsultah'); } },
   { key: 'followups',    title: 'Follow-up',      icon: '📞', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('followups'); } },
   { key: 'reservations', title: 'Reservasi',      icon: '🎫', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('reservations'); } },
   { key: 'pos',          title: 'POS Kasir',      icon: '🧾', section: 'Penjualan', roles: ALL_ROLES, render: function() { renderModulePage('pos'); } },
