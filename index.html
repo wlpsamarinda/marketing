@@ -3951,6 +3951,10 @@ async function renderModulePage(moduleKey) {
         label: '⬇ Template',
         onClick: function() { downloadCrmTemplate(); }
       }, {
+        cls: 'btn-outline', title: 'Cari & bersihkan Lead / CRM dengan nomor HP yang sama',
+        label: '🧹 Bersihkan Duplikat',
+        onClick: function() { openDedupe(); }
+      }, {
         cls: 'btn-primary', title: 'Export ke Excel (.xlsx): baris yang dipilih, atau semua data sesuai filter/pencarian',
         label: function(n) { return n > 0 ? '📊 Export Excel (' + n + ')' : '📊 Export Excel'; },
         onClick: function(ids) { exportCrmExcel(ids); }
@@ -3958,6 +3962,10 @@ async function renderModulePage(moduleKey) {
         cls: 'btn-outline', title: 'Lihat 40 kiriman terakhir dari WhatsApp (n8n) — untuk mengecek kenapa lead WA tidak masuk',
         label: '🩺 Cek WA Masuk',
         onClick: function() { openWaInboundLog(); }
+      }, {
+        cls: 'btn-outline', title: 'Cari & bersihkan Lead / CRM dengan nomor HP yang sama',
+        label: '🧹 Bersihkan Duplikat',
+        onClick: function() { openDedupe(); }
       }] : moduleKey === 'reservations' ? [{
         cls: 'btn-primary', title: 'Isi formulir reservasi (tiket, sewa, makan), hitung total & DP, lalu kirim teksnya ke WhatsApp pelanggan',
         label: '🧾 Generator Reservasi',
@@ -8246,6 +8254,32 @@ function rgdSendWa() {
   window.open(orWaUrl(App.rgdPhone, t ? t.value : App.rgdText), '_blank', 'noopener');
 }
 // Diagnosis integrasi WhatsApp (Evolution API -> n8n -> WMC)
+function openDedupe() {
+  showLoading('Memeriksa duplikat...');
+  api('apiDedupeScan', App.token).then(function(res) {
+    hideLoading();
+    const d = res.data || {};
+    const total = (d.crmHapus || 0) + (d.leadHapus || 0);
+    const contoh = (d.contoh || []).map(function(g) { return '<tr><td>' + (g.lead ? 'Lead' : 'CRM') + '</td><td>' + esc(g.phone) + '</td><td>' + esc(g.nama) + '</td><td>' + esc(g.keep) + '</td><td>' + esc(g.jumlah) + 'x</td></tr>'; }).join('');
+    const man = (d.manual || []).map(function(m) { return '<li>' + esc(m.lead_id) + ' · ' + esc(m.nama) + ' · ' + esc(m.phone) + ' (tahap ' + esc(m.tahap) + ')</li>'; }).join('');
+    openModal({
+      title: '🧹 Bersihkan Duplikat Leads & CRM', wide: true, footer: null,
+      body: '<div class="alert info-state">Ditemukan <b>' + (d.crmGroups || 0) + '</b> nomor ganda di CRM (<b>' + (d.crmHapus || 0) + '</b> baris akan digabung) dan <b>' + (d.leadGroups || 0) + '</b> nomor ganda di Leads (<b>' + (d.leadHapus || 0) + '</b> baris belum diproses akan dihapus).</div>' +
+        (contoh ? '<div style="overflow:auto;max-height:260px"><table class="data-table"><thead><tr><th>Jenis</th><th>Nomor</th><th>Nama</th><th>Data dipertahankan</th><th>Jumlah</th></tr></thead><tbody>' + contoh + '</tbody></table></div><div class="form-hint">Yang dipertahankan: CRM dengan transaksi terbanyak / paling lama; Lead yang paling maju prosesnya. Relasi (follow up, reservasi, dll) dipindahkan otomatis. Baris yang dihapus dicadangkan di sheet DEDUPE_BACKUP.</div>' : '') +
+        (man ? '<div class="alert error-state" style="margin-top:10px">Lead ganda ini sudah diproses sehingga <b>tidak dihapus otomatis</b>, cek manual:<ul style="margin:6px 0 0 18px">' + man + '</ul></div>' : '') +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn btn-outline" onclick="closeModal()">Tutup</button>' +
+        (total ? '<button class="btn btn-primary" onclick="applyDedupe()">Bersihkan Sekarang</button>' : '') + '</div>'
+    });
+  }).catch(function(err) { hideLoading(); toast((err && err.message) || 'Gagal memeriksa duplikat.', 'error'); });
+}
+function applyDedupe() {
+  if (!confirm('Gabungkan CRM ganda dan hapus Lead ganda yang belum diproses? Cadangan disimpan di sheet DEDUPE_BACKUP.')) return;
+  showLoading('Membersihkan...');
+  api('apiDedupeApply', App.token).then(function(res) {
+    hideLoading(); closeModal(); toast(res.message || 'Selesai.');
+    if (typeof navigate === 'function') { try { navigate(App.currentRoute); } catch (e) {} }
+  }).catch(function(err) { hideLoading(); toast((err && err.message) || 'Gagal membersihkan.', 'error'); });
+}
 function openWaInboundLog() {
   showLoading('Memuat log WA masuk...');
   api('apiWaInboundLog', App.token).then(function(res) {
