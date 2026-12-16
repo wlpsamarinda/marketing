@@ -3396,9 +3396,16 @@ function renderLeadWidgets() {
 }
 /* ---- Widget: Lead Masuk Hari Ini ---- */
 function leadDateKey_(r) { return String(r.tanggal || r.created_at || '').substring(0, 10); }
+// "Hari ini" mengikuti zona waktu sistem (Asia/Makassar), bukan jam PC; lead dihitung hari ini bila tanggalnya ATAU waktu masuknya (created_at) hari ini
+function todayWmc_() {
+  try { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Makassar' }); } catch (e) { return todayStr(); }
+}
 function leadTodayRows_(all) {
-  const t = todayStr();
-  return all.filter(function(r) { return leadDateKey_(r) === t; }).sort(function(a, b) {
+  const t = todayWmc_(), t2 = todayStr();
+  return all.filter(function(r) {
+    const k = leadDateKey_(r), c = String(r.created_at || '').substring(0, 10);
+    return k === t || k === t2 || c === t || c === t2;
+  }).sort(function(a, b) {
     const ca = String(a.created_at || ''), cb = String(b.created_at || '');
     if (ca !== cb) return cb.localeCompare(ca);
     return String(b.lead_id || '').localeCompare(String(a.lead_id || ''));
