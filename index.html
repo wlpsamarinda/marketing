@@ -1726,6 +1726,7 @@ const MODULE_CONFIG = {
       { key: 'total_transaksi', label: 'Transaksi', type: 'number' },
       { key: 'total_nilai_transaksi', label: 'Total Nilai', type: 'currency' },
       { key: 'status', label: 'Status', type: 'badge' },
+      { key: 'wa_terakhir', label: 'Chat WA Terakhir' },
       { key: 'PIC', label: 'PIC' }
     ],
     fields: [
@@ -1758,6 +1759,7 @@ const MODULE_CONFIG = {
       { key: 'sumber', label: 'Sumber', type: 'badge' },
       { key: 'nilai_potensi', label: 'Nilai Potensi', type: 'currency' },
       { key: 'tahap', label: 'Tahap', type: 'badge' },
+      { key: 'wa_terakhir', label: 'Chat WA Terakhir' },
       { key: 'alasan_lost', label: 'Alasan Lost', visible: false },
       { key: 'tanggal_followup', label: 'Follow-up', type: 'date' },
       { key: 'masuk_followup', label: 'Daftar Follow Up', type: 'badge', visible: false },
@@ -8292,7 +8294,7 @@ function openWaInboundLog() {
   api('apiWaInboundLog', App.token).then(function(res) {
     hideLoading();
     const rows = res.data || [];
-    const warna = { LEAD_BARU: 'b-green', SUDAH_ADA: 'b-gray', DUPLIKAT: 'b-gray', DIABAIKAN: 'b-gray', LID: 'b-red', DITOLAK: 'b-red', ERROR: 'b-red', NOMOR_KOSONG: 'b-red' };
+    const warna = { OUTREACH_DICATAT: 'b-green', KELUAR_DIABAIKAN: 'b-gray', LEAD_BARU: 'b-green', SUDAH_ADA: 'b-gray', DUPLIKAT: 'b-gray', DIABAIKAN: 'b-gray', LID: 'b-red', DITOLAK: 'b-red', ERROR: 'b-red', NOMOR_KOSONG: 'b-red' };
     openModal({
       title: '🩺 Log WhatsApp Masuk (40 terakhir)', wide: true, footer: null,
       body: (res.keyReady ? '' : '<div class="alert error-state">Kunci integrasi belum dibuat. Jalankan <b>setupInboundKey</b> di editor Apps Script.</div>') +
